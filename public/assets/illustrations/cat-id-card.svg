@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150" fill="none">
+  <defs>
+    <linearGradient id="idBg" x1="20" y1="20" x2="180" y2="130" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.22"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="26" width="152" height="98" rx="14" fill="url(#idBg)" stroke="#22D3EE" stroke-width="2.5"/>
+  <rect x="34" y="36" width="132" height="14" rx="4" fill="#0F172A" fill-opacity="0.6" stroke="#10B981" stroke-opacity="0.5"/>
+  <rect x="38" y="60" width="38" height="46" rx="7" fill="#0F172A" fill-opacity="0.7" stroke="#22D3EE" stroke-opacity="0.6"/>
+  <circle cx="57" cy="76" r="8" fill="#22D3EE"/>
+  <path d="M44 98C44 91.5 49.5 87 57 87C64.5 87 70 91.5 70 98" stroke="#22D3EE" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="88" y1="68" x2="156" y2="68" stroke="#E2E8F0" stroke-width="4" stroke-linecap="round"/>
+  <line x1="88" y1="82" x2="142" y2="82" stroke="#94A3B8" stroke-width="3.2" stroke-linecap="round"/>
+  <rect x="88" y="94" width="60" height="12" rx="4" fill="#10B981" fill-opacity="0.3" stroke="#10B981" stroke-opacity="0.7"/>
+</svg>

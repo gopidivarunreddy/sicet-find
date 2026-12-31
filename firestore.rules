@@ -1,0 +1,581 @@
+rules_version = '2';
+
+// ============================================================================
+// SICET Find — Cloud Firestore Security Rules (Prototype)
+// ============================================================================
+// Assumed Data Model (matches src/types/index.ts & src/services/firebase.ts)
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, == uid, 1..128 chars)
+//   - name: string (required, 1..100 chars)
+//   - email: string (required, immutable for non-admin, valid email, 5..160 chars)
+//   - role: string (required, enum: 'student' | 'faculty' | 'admin';
+//                   self-create restricted to 'student'; immutable on self-update;
+//                   isAdmin() may assign 'student' | 'faculty' | 'admin')
+//   - rollNumber: string (required, 1..64 chars)
+//   - department: string (required, 2..64 chars)
+//   - yearOrDesignation: string (optional, 0..120 chars)
+//   - phone: string (optional, 0..30 chars)
+//   - preferredTheme: string (required, enum: 'midnight' | 'light')
+//   - emailVerified: bool (required; non-admin may only flip to true if Auth token email_verified == true)
+//   - createdAt: string (required, immutable, ISO 8601 date string <= 40 chars)
+//   - demoAccount: bool (optional, immutable for non-admin)
+//
+// Collection: items/{itemId}
+// Document ID: itemId string
+// Fields:
+//   - id: string (required, immutable, == itemId, 1..128 chars)
+//   - type: string (required, immutable, enum: 'lost' | 'found')
+//   - title: string (required, 1..160 chars)
+//   - category: string (required, enum: 'ID Cards' | 'Lab Records & Notes' | 'Calculators' |
+//                                      'Chargers & Electronics' | 'Bags & Bottles' | 'Other')
+//   - description: string (required, 1..2000 chars)
+//   - campusZone: string (required, enum of 9 SICET Campus Zones)
+//   - locationDetail: string (optional, 0..200 chars)
+//   - dateOccurred: string (required, ISO 8601 date string <= 40 chars)
+//   - createdAt: string (required, immutable, ISO 8601 date string <= 40 chars)
+//   - updatedAt: string (required, ISO 8601 date string <= 40 chars)
+//   - status: string (required, enum: 'lost' | 'found' | 'claimed' | 'recovered')
+//   - moderationStatus: string (required, enum: 'approved' | 'pending_review' | 'flagged' | 'removed';
+//                               on create: 'approved' | 'pending_review'; modifiable only by faculty/admin)
+//   - featured: bool (optional; if present on create must be false; modifiable only by faculty/admin)
+//   - urgent: bool (optional)
+//   - anonymous: bool (optional)
+//   - reporterId: string (required, immutable, == request.auth.uid on create, 1..128 chars)
+//   - reporterName: string (required, 1..100 chars)
+//   - reporterRollNumber: string (optional, 0..64 chars)
+//   - reporterDepartment: string (optional, 0..64 chars)
+//   - extractedRollNumber: string (optional, 0..64 chars)
+//   - extractedName: string (optional, 0..100 chars)
+//   - privacySensitive: bool (optional)
+//   - photoDataUrl: string (optional, <= 250000 chars for Spark Plan Rs. 0 safety; data:image/* or https?://*)
+//   - verificationQuestion: string (optional, 0..400 chars)
+//   - verificationHint: string (optional, 0..400 chars)
+//   - syncState: string (required, enum: 'synced' | 'pending_sync')
+//   - recoveredAt: string (optional, ISO 8601 date string <= 40 chars; absent on create)
+//   - recoveredClaimId: string (optional, 0..128 chars; absent on create)
+//
+// Document: feedSummary/activeItems
+// Document ID: activeItems (singleton Spark Plan 1-read public feed summary)
+// Fields:
+//   - updatedAt: string (required, ISO 8601 date string <= 40 chars)
+//   - count: int (required, 0..50, == items.size())
+//   - items: list (required, <= 50 entries)
+//
+// Collection: claims/{claimId}
+// Document ID: claimId string
+// Fields:
+//   - id: string (required, immutable, == claimId, 1..128 chars)
+//   - itemId: string (required, immutable, 1..128 chars)
+//   - itemTitle: string (required, 1..160 chars)
+//   - itemType: string (required, immutable, enum: 'lost' | 'found')
+//   - itemCategory: string (required, enum of 6 categories)
+//   - campusZone: string (required, enum of 9 SICET Campus Zones)
+//   - matchedCounterpartId: string (optional, 0..128 chars)
+//   - claimantId: string (required, immutable, == request.auth.uid on create, != finderId, 1..128 chars)
+//   - claimantName: string (required, 1..100 chars)
+//   - claimantRollNumber: string (required, 1..64 chars)
+//   - claimantDepartment: string (optional, 0..64 chars)
+//   - finderId: string (required, immutable, 1..128 chars)
+//   - finderName: string (required, 1..100 chars)
+//   - verificationAnswer: string (required, immutable, 1..1000 chars)
+//   - additionalNotes: string (optional, 0..500 chars)
+//   - status: string (required, enum: 'pending' | 'approved' | 'rejected' | 'recovered';
+//                     on create: 'pending'; transitions: pending->approved|rejected, approved->recovered)
+//   - handoverOtp: string (required, immutable, exactly 4 numeric digits)
+//   - otpVerifiedAt: string (optional, ISO 8601 date string <= 40 chars; only set when status == 'recovered')
+//   - createdAt: string (required, immutable, ISO 8601 date string <= 40 chars)
+//   - updatedAt: string (required, ISO 8601 date string <= 40 chars)
+//   - syncState: string (required, enum: 'synced' | 'pending_sync')
+//
+// Collection: adminLogs/{logId}
+// Document ID: logId string (immutable audit trail: create only, no update/delete;
+//   faculty/admin may create any valid log for actorId == request.auth.uid;
+//   student finders may create 'APPROVED_CLAIM', 'REJECTED_CLAIM', or
+//   'OTP_RECOVERY_CONFIRMED' logs for claims where they are finderId)
+// Fields:
+//   - id: string (required, == logId, 1..128 chars)
+//   - actorId: string (required, 1..128 chars)
+//   - actorName: string (required, 1..100 chars)
+//   - actorRole: string (required, enum: 'student' | 'faculty' | 'admin')
+//   - action: string (required, 1..64 chars)
+//   - targetType: string (required, enum: 'item' | 'claim' | 'user' | 'system')
+//   - targetId: string (required, 1..128 chars)
+//   - details: string (required, 1..1000 chars)
+//   - timestamp: string (required, ISO 8601 date string <= 40 chars)
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // Core Auth, RBAC & Schema Helper Functions
+    // ========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userDocExists() {
+      return isAuthenticated() && exists(userDocPath());
+    }
+
+    function hasRole(allowedRoles) {
+      return userDocExists() &&
+        ('role' in get(userDocPath()).data) &&
+        get(userDocPath()).data.role in allowedRoles;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        ('role' in request.auth.token && request.auth.token.role == 'admin') ||
+        hasRole(['admin'])
+      );
+    }
+
+    function isFacultyOrAdmin() {
+      return isAuthenticated() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        ('role' in request.auth.token && request.auth.token.role in ['faculty', 'admin']) ||
+        hasRole(['faculty', 'admin'])
+      );
+    }
+
+    function hasOnlyAllowedFields(allowedFields) {
+      return request.resource.data.keys().hasOnly(allowedFields);
+    }
+
+    function hasRequiredFields(requiredFields) {
+      return request.resource.data.keys().hasAll(requiredFields);
+    }
+
+    function areImmutableFieldsUnchanged(immutableFields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(immutableFields);
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidDocId(val) {
+      return isNonEmptyString(val, 1, 128) && val.matches("^[^/]+$");
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 160 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 19 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    function isValidOptionalDateString(data, field) {
+      return !(field in data) || isValidDateString(data[field]);
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'ID Cards',
+        'Lab Records & Notes',
+        'Calculators',
+        'Chargers & Electronics',
+        'Bags & Bottles',
+        'Other'
+      ];
+    }
+
+    function isValidCampusZone(zone) {
+      return zone in [
+        'Main Block',
+        'Admin Block',
+        'CSE / IT Block',
+        'Central Library',
+        'Canteen & Food Court',
+        'Auditorium / Seminar Hall',
+        'Sports Ground',
+        'Bus Bay / Main Gate',
+        'Hostels'
+      ];
+    }
+
+    function isValidSyncState(syncState) {
+      return syncState in ['synced', 'pending_sync'];
+    }
+
+    function isValidFoundItemForClaim(itemData, finderId) {
+      return itemData.type == 'found' &&
+        itemData.moderationStatus != 'removed' &&
+        itemData.status != 'recovered' &&
+        itemData.reporterId == finderId;
+    }
+
+    function isClaimableFoundItem(itemId, finderId) {
+      let itemPath = /databases/$(database)/documents/items/$(itemId);
+      return exists(itemPath) &&
+        isValidFoundItemForClaim(get(itemPath).data, finderId);
+    }
+
+    function isClaimFinder(claimId) {
+      let claimPath = /databases/$(database)/documents/claims/$(claimId);
+      return exists(claimPath) &&
+        get(claimPath).data.finderId == request.auth.uid;
+    }
+
+    // ========================================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ========================================================================
+
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields([
+          'uid', 'name', 'email', 'role', 'rollNumber', 'department',
+          'yearOrDesignation', 'phone', 'preferredTheme', 'emailVerified',
+          'createdAt', 'demoAccount'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'name', 'email', 'role', 'rollNumber', 'department',
+          'preferredTheme', 'emailVerified', 'createdAt'
+        ]) &&
+        isValidDocId(data.uid) &&
+        data.uid == uid &&
+        isNonEmptyString(data.name, 1, 100) &&
+        isValidEmail(data.email) &&
+        data.role in ['student', 'faculty', 'admin'] &&
+        isNonEmptyString(data.rollNumber, 1, 64) &&
+        isNonEmptyString(data.department, 2, 64) &&
+        isValidOptionalString(data, 'yearOrDesignation', 0, 120) &&
+        isValidOptionalString(data, 'phone', 0, 30) &&
+        data.preferredTheme in ['midnight', 'light'] &&
+        data.emailVerified is bool &&
+        isValidDateString(data.createdAt) &&
+        (!('demoAccount' in data) || data.demoAccount is bool);
+    }
+
+    function isValidPhotoDataUrl(data) {
+      return !('photoDataUrl' in data) ||
+        (data.photoDataUrl is string &&
+         data.photoDataUrl.size() <= 250000 &&
+         (data.photoDataUrl.size() == 0 ||
+          data.photoDataUrl.matches("^data:image/.*") ||
+          isValidUrl(data.photoDataUrl)));
+    }
+
+    function isValidItem(data, itemId) {
+      return hasOnlyAllowedFields([
+          'id', 'type', 'title', 'category', 'description', 'campusZone',
+          'locationDetail', 'dateOccurred', 'createdAt', 'updatedAt',
+          'status', 'moderationStatus', 'featured', 'urgent', 'anonymous',
+          'reporterId', 'reporterName', 'reporterRollNumber', 'reporterDepartment',
+          'extractedRollNumber', 'extractedName', 'privacySensitive',
+          'photoDataUrl', 'verificationQuestion', 'verificationHint',
+          'syncState', 'recoveredAt', 'recoveredClaimId'
+        ]) &&
+        hasRequiredFields([
+          'id', 'type', 'title', 'category', 'description', 'campusZone',
+          'dateOccurred', 'createdAt', 'updatedAt', 'status', 'moderationStatus',
+          'reporterId', 'reporterName', 'syncState'
+        ]) &&
+        isValidDocId(data.id) &&
+        data.id == itemId &&
+        data.type in ['lost', 'found'] &&
+        isNonEmptyString(data.title, 1, 160) &&
+        isValidCategory(data.category) &&
+        isNonEmptyString(data.description, 1, 2000) &&
+        isValidCampusZone(data.campusZone) &&
+        isValidOptionalString(data, 'locationDetail', 0, 200) &&
+        isValidDateString(data.dateOccurred) &&
+        isValidDateString(data.createdAt) &&
+        isValidDateString(data.updatedAt) &&
+        data.status in ['lost', 'found', 'claimed', 'recovered'] &&
+        data.moderationStatus in ['approved', 'pending_review', 'flagged', 'removed'] &&
+        (!('featured' in data) || data.featured is bool) &&
+        (!('urgent' in data) || data.urgent is bool) &&
+        (!('anonymous' in data) || data.anonymous is bool) &&
+        isNonEmptyString(data.reporterId, 1, 128) &&
+        isNonEmptyString(data.reporterName, 1, 100) &&
+        isValidOptionalString(data, 'reporterRollNumber', 0, 64) &&
+        isValidOptionalString(data, 'reporterDepartment', 0, 64) &&
+        isValidOptionalString(data, 'extractedRollNumber', 0, 64) &&
+        isValidOptionalString(data, 'extractedName', 0, 100) &&
+        (!('privacySensitive' in data) || data.privacySensitive is bool) &&
+        isValidPhotoDataUrl(data) &&
+        isValidOptionalString(data, 'verificationQuestion', 0, 400) &&
+        isValidOptionalString(data, 'verificationHint', 0, 400) &&
+        isValidSyncState(data.syncState) &&
+        isValidOptionalDateString(data, 'recoveredAt') &&
+        isValidOptionalString(data, 'recoveredClaimId', 0, 128);
+    }
+
+    function isValidFeedSummary(data) {
+      return hasOnlyAllowedFields(['updatedAt', 'count', 'items']) &&
+        hasRequiredFields(['updatedAt', 'count', 'items']) &&
+        isValidDateString(data.updatedAt) &&
+        data.count is int &&
+        data.count >= 0 &&
+        data.count <= 50 &&
+        data.items is list &&
+        data.items.size() <= 50 &&
+        data.items.size() == data.count &&
+        (data.items.size() == 0 ||
+         (data.items[0] is map &&
+          data.items[0].keys().hasAll(['id', 'type', 'title', 'status', 'moderationStatus', 'reporterId']) &&
+          data.items[0].id is string &&
+          data.items[0].title is string &&
+          data.items[0].moderationStatus != 'removed'));
+    }
+
+    function isValidClaim(data, claimId) {
+      return hasOnlyAllowedFields([
+          'id', 'itemId', 'itemTitle', 'itemType', 'itemCategory', 'campusZone',
+          'matchedCounterpartId', 'claimantId', 'claimantName', 'claimantRollNumber',
+          'claimantDepartment', 'finderId', 'finderName', 'verificationAnswer',
+          'additionalNotes', 'status', 'handoverOtp', 'otpVerifiedAt',
+          'createdAt', 'updatedAt', 'syncState'
+        ]) &&
+        hasRequiredFields([
+          'id', 'itemId', 'itemTitle', 'itemType', 'itemCategory', 'campusZone',
+          'claimantId', 'claimantName', 'claimantRollNumber', 'finderId', 'finderName',
+          'verificationAnswer', 'status', 'handoverOtp', 'createdAt', 'updatedAt',
+          'syncState'
+        ]) &&
+        isValidDocId(data.id) &&
+        data.id == claimId &&
+        isValidDocId(data.itemId) &&
+        isNonEmptyString(data.itemTitle, 1, 160) &&
+        data.itemType in ['lost', 'found'] &&
+        isValidCategory(data.itemCategory) &&
+        isValidCampusZone(data.campusZone) &&
+        isValidOptionalString(data, 'matchedCounterpartId', 0, 128) &&
+        isNonEmptyString(data.claimantId, 1, 128) &&
+        isNonEmptyString(data.claimantName, 1, 100) &&
+        isNonEmptyString(data.claimantRollNumber, 1, 64) &&
+        isValidOptionalString(data, 'claimantDepartment', 0, 64) &&
+        isNonEmptyString(data.finderId, 1, 128) &&
+        isNonEmptyString(data.finderName, 1, 100) &&
+        isNonEmptyString(data.verificationAnswer, 1, 1000) &&
+        isValidOptionalString(data, 'additionalNotes', 0, 500) &&
+        data.status in ['pending', 'approved', 'rejected', 'recovered'] &&
+        data.handoverOtp is string &&
+        data.handoverOtp.size() == 4 &&
+        data.handoverOtp.matches("^\\d{4}$") &&
+        isValidOptionalDateString(data, 'otpVerifiedAt') &&
+        isValidDateString(data.createdAt) &&
+        isValidDateString(data.updatedAt) &&
+        isValidSyncState(data.syncState);
+    }
+
+    function isValidAdminLog(data, logId) {
+      return hasOnlyAllowedFields([
+          'id', 'actorId', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'details', 'timestamp'
+        ]) &&
+        hasRequiredFields([
+          'id', 'actorId', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'details', 'timestamp'
+        ]) &&
+        isValidDocId(data.id) &&
+        data.id == logId &&
+        isNonEmptyString(data.actorId, 1, 128) &&
+        isNonEmptyString(data.actorName, 1, 100) &&
+        data.actorRole in ['student', 'faculty', 'admin'] &&
+        isNonEmptyString(data.action, 1, 64) &&
+        data.targetType in ['item', 'claim', 'user', 'system'] &&
+        isNonEmptyString(data.targetId, 1, 128) &&
+        isNonEmptyString(data.details, 1, 1000) &&
+        isValidDateString(data.timestamp);
+    }
+
+    // ========================================================================
+    // Collection Rules
+    // ========================================================================
+
+    // 1. User Profiles (PII protected: owner or faculty/admin only)
+    match /users/{uid} {
+      allow read: if isAuthenticated() && (isOwner(uid) || isFacultyOrAdmin());
+
+      allow create: if isAuthenticated() &&
+        isValidUser(request.resource.data, uid) &&
+        (
+          (isOwner(uid) &&
+           !('firebase' in request.auth.token &&
+             request.auth.token.firebase.sign_in_provider == 'anonymous') &&
+           (!('email' in request.auth.token) ||
+            !(request.auth.token.email is string) ||
+            request.resource.data.email.lower() == request.auth.token.email.lower()) &&
+           request.resource.data.role == 'student' &&
+           (!('demoAccount' in request.resource.data) ||
+            request.resource.data.demoAccount == false) &&
+           (!request.resource.data.emailVerified ||
+            ('email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true))) ||
+          isAdmin()
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidUser(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+        (
+          (isOwner(uid) &&
+           areImmutableFieldsUnchanged(['role', 'email', 'demoAccount']) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'name', 'rollNumber', 'department', 'yearOrDesignation',
+             'phone', 'preferredTheme', 'emailVerified'
+           ]) &&
+           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['emailVerified']) ||
+            ('email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             request.resource.data.emailVerified == true))) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 2. Lost & Found Items
+    match /items/{itemId} {
+      allow read: if resource.data.moderationStatus in ['approved', 'pending_review', 'flagged'] ||
+        (isAuthenticated() && (request.auth.uid == resource.data.reporterId || isFacultyOrAdmin()));
+
+      allow create: if isAuthenticated() &&
+        isValidItem(request.resource.data, itemId) &&
+        request.resource.data.reporterId == request.auth.uid &&
+        request.resource.data.type in ['lost', 'found'] &&
+        request.resource.data.status in ['lost', 'found'] &&
+        request.resource.data.status == request.resource.data.type &&
+        request.resource.data.moderationStatus in ['approved', 'pending_review'] &&
+        (!('featured' in request.resource.data) || request.resource.data.featured == false) &&
+        !('recoveredAt' in request.resource.data) &&
+        !('recoveredClaimId' in request.resource.data);
+
+      allow update: if isAuthenticated() &&
+        isValidItem(request.resource.data, itemId) &&
+        areImmutableFieldsUnchanged(['id', 'reporterId', 'type', 'createdAt']) &&
+        (
+          // Faculty or Admin: full moderation, feature/urgent toggles, edits, or recovery updates
+          isFacultyOrAdmin() ||
+          // Reporter: edit non-removed item details or mark recovered (moderation fields immutable)
+          (request.auth.uid == resource.data.reporterId &&
+           resource.data.moderationStatus != 'removed' &&
+           areImmutableFieldsUnchanged(['moderationStatus', 'featured']) &&
+           (request.resource.data.status == resource.data.status ||
+            (resource.data.status in ['lost', 'found', 'claimed'] && request.resource.data.status == 'recovered') ||
+            (resource.data.status == 'claimed' && request.resource.data.status == resource.data.type))) ||
+          // Authenticated claimant during submitClaim(): transition 'found' -> 'claimed' only
+          (request.auth.uid != resource.data.reporterId &&
+           resource.data.type == 'found' &&
+           resource.data.moderationStatus != 'removed' &&
+           resource.data.status in ['found', 'claimed'] &&
+           request.resource.data.status == 'claimed' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'syncState']))
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 3. Spark Plan 1-Read Campus Feed Summary Singleton
+    match /feedSummary/activeItems {
+      allow read: if true;
+
+      allow create, update: if isAuthenticated() &&
+        isValidFeedSummary(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // 4. Ownership Claims & 4-Digit Handover OTPs (Strict Participant + Faculty/Admin Privacy)
+    match /claims/{claimId} {
+      allow read: if isAuthenticated() &&
+        (request.auth.uid == resource.data.claimantId ||
+         request.auth.uid == resource.data.finderId ||
+         isFacultyOrAdmin());
+
+      allow create: if isAuthenticated() &&
+        isValidClaim(request.resource.data, claimId) &&
+        request.resource.data.claimantId == request.auth.uid &&
+        request.resource.data.claimantId != request.resource.data.finderId &&
+        request.resource.data.status == 'pending' &&
+        !('otpVerifiedAt' in request.resource.data) &&
+        isClaimableFoundItem(request.resource.data.itemId, request.resource.data.finderId);
+
+      allow update: if isAuthenticated() &&
+        isValidClaim(request.resource.data, claimId) &&
+        (request.auth.uid == resource.data.finderId || isFacultyOrAdmin()) &&
+        areImmutableFieldsUnchanged([
+          'id', 'itemId', 'itemTitle', 'itemType', 'itemCategory', 'campusZone',
+          'matchedCounterpartId', 'claimantId', 'claimantName', 'claimantRollNumber',
+          'claimantDepartment', 'finderId', 'finderName', 'verificationAnswer',
+          'additionalNotes', 'handoverOtp', 'createdAt'
+        ]) &&
+        (
+          (resource.data.status == 'pending' &&
+           request.resource.data.status in ['approved', 'rejected'] &&
+           !('otpVerifiedAt' in request.resource.data) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'syncState'])) ||
+          (resource.data.status == 'approved' &&
+           request.resource.data.status == 'recovered' &&
+           ('otpVerifiedAt' in request.resource.data) &&
+           isValidDateString(request.resource.data.otpVerifiedAt) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'otpVerifiedAt', 'updatedAt', 'syncState'])) ||
+          (request.resource.data.status == resource.data.status &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['syncState', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 5. Immutable Admin, Claim Review & OTP Recovery Audit Logs
+    match /adminLogs/{logId} {
+      allow read: if isFacultyOrAdmin();
+
+      allow create: if isAuthenticated() &&
+        isValidAdminLog(request.resource.data, logId) &&
+        request.resource.data.actorId == request.auth.uid &&
+        (
+          isFacultyOrAdmin() ||
+          (request.resource.data.actorRole == 'student' &&
+           request.resource.data.targetType == 'claim' &&
+           request.resource.data.action in [
+             'APPROVED_CLAIM',
+             'REJECTED_CLAIM',
+             'OTP_RECOVERY_CONFIRMED'
+           ] &&
+           isClaimFinder(request.resource.data.targetId))
+        );
+
+      allow update, delete: if false;
+    }
+
+    // 6. Default Deny Fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

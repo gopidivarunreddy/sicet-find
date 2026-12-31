@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <defs>
+    <linearGradient id="pinGrad" x1="36" y1="16" x2="204" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="glassInner" x1="65" y1="45" x2="175" y2="165" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+  <!-- Ambient Orbit Ring -->
+  <circle cx="120" cy="112" r="96" stroke="url(#pinGrad)" stroke-opacity="0.25" stroke-width="2" stroke-dasharray="8 8"/>
+  <!-- Outer Location Pin -->
+  <path d="M120 20C74.71 20 38 56.71 38 102C38 158.4 106.4 214.2 115.2 221.1C118.02 223.3 121.98 223.3 124.8 221.1C133.6 214.2 202 158.4 202 102C202 56.71 165.29 20 120 20Z" fill="#0B132B" fill-opacity="0.88" stroke="url(#pinGrad)" stroke-width="6"/>
+  <!-- Crystal Specular Inner Plate -->
+  <path d="M120 32C81.34 32 50 63.34 50 102C50 148.5 104.2 195.8 120 208.8C135.8 195.8 190 148.5 190 102C190 63.34 158.66 32 120 32Z" fill="url(#glassInner)"/>
+  <!-- Shield + ID Card Emblem -->
+  <path d="M120 56L162 72V104C162 131.5 144.1 155.4 120 164C95.9 155.4 78 131.5 78 104V72L120 56Z" fill="#0F172A" fill-opacity="0.8" stroke="#22D3EE" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- Stylized ID Card inside Shield -->
+  <rect x="92" y="84" width="56" height="40" rx="6" fill="#1E293B" stroke="#10B981" stroke-width="2.5"/>
+  <circle cx="107" cy="100" r="6" fill="#22D3EE"/>
+  <path d="M98 115C98 110.8 102 108 107 108C112 108 116 110.8 116 115" stroke="#22D3EE" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="122" y1="96" x2="140" y2="96" stroke="#E2E8F0" stroke-width="2.8" stroke-linecap="round"/>
+  <line x1="122" y1="104" x2="136" y2="104" stroke="#94A3B8" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="122" y1="112" x2="133" y2="112" stroke="#10B981" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Verified Spark -->
+  <circle cx="154" cy="76" r="8" fill="#10B981"/>
+  <path d="M150.5 76L153 78.5L158 73.5" stroke="#060A16" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
