@@ -2,7 +2,7 @@
 
 **Live Production App:** [https://sicet-find.web.app](https://sicet-find.web.app)
 
-An offline-first Progressive Web App (PWA) built for **Sri Indu College of Engineering & Technology (SICET)**, Sheriguda, Ibrahimpatnam — designed to operate across a **50-acre campus with signal jammers and dead zones** on a strict **₹0 Firebase Spark Plan** budget.
+An offline-first Progressive Web App (PWA) built for **Sri Indu College of Engineering & Technology (SICET)**, Sheriguda, Ibrahimpatnam 
 
 ---
 
